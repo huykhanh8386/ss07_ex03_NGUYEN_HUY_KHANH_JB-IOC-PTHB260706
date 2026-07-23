@@ -1,0 +1,527 @@
+create database tkmttumxh
+CREATE TABLE users (
+    id BIGSERIAL PRIMARY KEY,
+    username VARCHAR(100) NOT NULL UNIQUE,
+    full_name VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE posts (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    content TEXT NOT NULL,
+    tags TEXT[] NOT NULL DEFAULT '{}',
+    is_public BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_posts_users
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE likes (
+    id BIGSERIAL PRIMARY KEY,
+    post_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_likes_posts
+        FOREIGN KEY (post_id)
+        REFERENCES posts(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_likes_users
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT uq_likes_post_user
+        UNIQUE (post_id, user_id)
+);
+
+INSERT INTO users ( username, full_name)
+SELECT
+    'user_' || number,
+    'Người dùng ' || number
+FROM generate_series(1, 1000) AS number;
+INSERT INTO posts (user_id, content, tags, is_public, created_at)
+SELECT
+    floor(random() * 1000 + 1)::BIGINT,
+    CASE
+        WHEN number % 20 = 0 THEN
+            'Bài viết chia sẻ kiến thức PostgreSQL và tối ưu cơ sở dữ liệu số '
+            || number
+
+        WHEN number % 15 = 0 THEN
+            'Hướng dẫn lập trình Java và xây dựng ứng dụng backend số '
+            || number
+
+        WHEN number % 10 = 0 THEN
+            'Chia sẻ kiến thức Python và trí tuệ nhân tạo số '
+            || number
+
+        WHEN number % 7 = 0 THEN
+            'Hướng dẫn thiết kế website và phát triển frontend số '
+            || number
+
+        ELSE
+            'Đây là nội dung bài đăng thông thường trên mạng xã hội số '
+            || number
+    END,
+    CASE
+        WHEN number % 20 = 0 THEN
+            ARRAY['postgresql', 'database', 'backend']
+
+        WHEN number % 15 = 0 THEN
+            ARRAY['java', 'backend']
+
+        WHEN number % 10 = 0 THEN
+            ARRAY['python', 'ai']
+
+        WHEN number % 7 = 0 THEN
+            ARRAY['frontend', 'web']
+
+        ELSE
+            ARRAY['social', 'general']
+    END,
+
+    random() < 0.8,
+
+    CURRENT_TIMESTAMP
+        - random() * INTERVAL '365 days'
+
+FROM generate_series(1, 500000) AS number;
+
+INSERT INTO likes ( post_id, user_id, created_at )
+SELECT
+    floor(random() * 500000 + 1)::BIGINT,
+    floor(random() * 1000 + 1)::BIGINT,
+    CURRENT_TIMESTAMP
+        - random() * INTERVAL '365 days'
+FROM generate_series(1, 200000) AS number
+ON CONFLICT (post_id, user_id) DO NOTHING;
+
+ANALYZE users;
+ANALYZE posts;
+ANALYZE likes;
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE is_public = TRUE
+  AND LOWER(content) = 'postgresql';
+
+CREATE INDEX idx_posts_lower_content
+ON posts (LOWER(content));
+
+ANALYZE posts;
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE LOWER(content) = 'postgresql';
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE is_public = TRUE
+  AND LOWER(content) LIKE '%postgresql%';
+
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE INDEX idx_posts_public_content_trgm
+ON posts
+USING GIN ( LOWER(content) gin_trgm_ops )
+WHERE is_public = TRUE;
+ANALYZE posts;
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE is_public = TRUE
+  AND LOWER(content) LIKE '%postgresql%';
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE is_public = TRUE
+  AND LOWER(content) LIKE '%postgresql%'
+ORDER BY created_at DESC
+LIMIT 20;
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE tags @> ARRAY['postgresql']::TEXT[];
+CREATE INDEX idx_posts_tags_gin
+ON posts
+USING GIN (tags);
+
+ANALYZE posts;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE tags @> ARRAY['postgresql']::TEXT[];
+
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE tags @> ARRAY['postgresql']::TEXT[]
+ORDER BY created_at DESC
+LIMIT 20;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE tags && ARRAY[
+    'postgresql',
+    'java',
+    'python'
+]::TEXT[];
+
+
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE tags && ARRAY[
+    'postgresql',
+    'java',
+    'python'
+]::TEXT[]
+ORDER BY created_at DESC
+LIMIT 20;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE is_public = TRUE
+  AND created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+ORDER BY created_at DESC;
+
+CREATE INDEX idx_posts_public_created_at
+ON posts (created_at DESC)
+WHERE is_public = TRUE;
+
+
+-- Cập nhật lại thống kê
+ANALYZE posts;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE is_public = TRUE
+  AND created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+ORDER BY created_at DESC;
+
+SELECT
+    id,
+    user_id,
+    content,
+    tags,
+    created_at
+FROM posts
+WHERE is_public = TRUE
+  AND created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+ORDER BY created_at DESC
+LIMIT 50;
+
+CREATE INDEX idx_posts_recent_invalid
+ON posts (created_at DESC)
+WHERE is_public = TRUE
+  AND created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days';
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    created_at
+FROM posts
+WHERE user_id = 101
+ORDER BY created_at DESC
+LIMIT 20;
+
+CREATE INDEX idx_posts_user_created_at
+ON posts (
+    user_id,
+    created_at DESC
+
+ANALYZE posts;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    created_at
+FROM posts
+WHERE user_id = 101
+ORDER BY created_at DESC
+LIMIT 20;
+
+SELECT
+    id,
+    user_id,
+    content,
+    created_at
+FROM posts
+WHERE user_id = 101
+ORDER BY created_at DESC
+LIMIT 20;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    created_at
+FROM posts
+WHERE user_id = ANY (
+    ARRAY[101, 205, 308, 412]::BIGINT[]
+)
+  AND is_public = TRUE
+ORDER BY created_at DESC
+LIMIT 50;
+
+SELECT
+    id,
+    user_id,
+    content,
+    created_at
+FROM posts
+WHERE user_id = ANY (
+    ARRAY[101, 205, 308, 412]::BIGINT[]
+)
+  AND is_public = TRUE
+ORDER BY created_at DESC
+LIMIT 50;
+
+CREATE INDEX idx_posts_public_user_created_at
+ON posts (
+    user_id,
+    created_at DESC
+)
+WHERE is_public = TRUE;
+
+ANALYZE posts;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    content,
+    created_at
+FROM posts
+WHERE is_public = TRUE
+  AND user_id = ANY (
+      ARRAY[101, 205, 308, 412]::BIGINT[]
+  )
+ORDER BY created_at DESC
+LIMIT 50;
+
+CREATE INDEX idx_likes_post_id
+ON likes (post_id);
+
+CREATE INDEX idx_likes_user_created_at
+ON likes (
+    user_id,
+    created_at DESC
+);
+
+
+ANALYZE likes;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT COUNT(*) AS total_likes
+FROM likes
+WHERE post_id = 100;
+
+SELECT COUNT(*) AS total_likes
+FROM likes
+WHERE post_id = 100;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    p.id,
+    p.content,
+    p.created_at,
+    l.created_at AS liked_at
+FROM likes AS l
+JOIN posts AS p
+    ON p.id = l.post_id
+WHERE l.user_id = 101
+ORDER BY l.created_at DESC
+LIMIT 20;
+
+SELECT
+    p.id,
+    p.content,
+    p.created_at,
+    l.created_at AS liked_at
+FROM likes AS l
+JOIN posts AS p
+    ON p.id = l.post_id
+WHERE l.user_id = 101
+ORDER BY l.created_at DESC
+LIMIT 20;
+
+SELECT
+    indexname,
+    indexdef
+FROM pg_indexes
+WHERE tablename = 'posts'
+ORDER BY indexname;
+
+SELECT
+    indexname,
+    indexdef
+FROM pg_indexes
+WHERE tablename = 'likes'
+ORDER BY indexname;
+
+SELECT
+    indexrelname AS index_name,
+    pg_size_pretty(
+        pg_relation_size(indexrelid)
+    ) AS index_size
+FROM pg_stat_user_indexes
+WHERE relname = 'posts'
+ORDER BY pg_relation_size(indexrelid) DESC;
+
+SELECT
+    pg_size_pretty(
+        pg_relation_size('posts')
+    ) AS table_size,
+
+    pg_size_pretty(
+        pg_indexes_size('posts')
+    ) AS total_index_size,
+
+    pg_size_pretty(
+        pg_total_relation_size('posts')
+    ) AS total_size;
+
+SELECT COUNT(*) AS total_users
+FROM users;
+
+
+SELECT COUNT(*) AS total_posts
+FROM posts;
+
+SELECT COUNT(*) AS total_likes
+FROM likes;
+
+SELECT COUNT(*) AS public_posts
+FROM posts
+WHERE is_public = TRUE;
+
+SELECT COUNT(*) AS private_posts
+FROM posts
+WHERE is_public = FALSE;
+
+SELECT COUNT(*) AS postgresql_posts
+FROM posts
+WHERE tags @> ARRAY['postgresql']::TEXT[];
+
+SELECT COUNT(*) AS posts_containing_postgresql
+FROM posts
+WHERE is_public = TRUE
+  AND LOWER(content) LIKE '%postgresql%';
+
+SELECT COUNT(*) AS recent_public_posts
+FROM posts
+WHERE is_public = TRUE
+  AND created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days';
+
+1. Expression Index:
+
+CREATE INDEX idx_posts_lower_content
+ON posts (LOWER(content));
+
+2. GIN Trigram Expression Index:
+
+CREATE INDEX idx_posts_public_content_trgm
+ON posts
+USING GIN (LOWER(content) gin_trgm_ops)
+WHERE is_public = TRUE;
+
+3. GIN Index cho tags:
+
+CREATE INDEX idx_posts_tags_gin
+ON posts
+USING GIN (tags);
+
+4. Partial Index:
+
+CREATE INDEX idx_posts_public_created_at
+ON posts (created_at DESC)
+WHERE is_public = TRUE;
+5. Composite Index:
+
+CREATE INDEX idx_posts_user_created_at
+ON posts (user_id, created_at DESC);
+
+6. Composite Partial Index:
+
+CREATE INDEX idx_posts_public_user_created_at
+ON posts (user_id, created_at DESC)
+WHERE is_public = TRUE;
+7. Index cho bảng likes:
+CREATE INDEX idx_likes_post_id
+ON likes (post_id);
+
+CREATE INDEX idx_likes_user_created_at
+ON likes (user_id, created_at DESC);
+
